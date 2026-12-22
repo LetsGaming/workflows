@@ -19,7 +19,7 @@ inputs:
 
 outputs:
   already-passed:
-    description: "'true' when the check run finished with success."
+    description: "'true' when every check run of that name finished with success."
     value: ${{ steps.check.outputs.already-passed }}
 
 runs:

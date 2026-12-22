@@ -19,8 +19,8 @@ while true; do
   else
     pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
     if [[ $pending -eq 0 ]]; then
-      succeeded=$(jq '[.[] | select(.conclusion == "success")] | length' <<<"$runs")
-      if [[ $succeeded -gt 0 ]]; then result=true; fi
+      # One failed run of that name is enough to test again.
+      if jq -e 'all(.[]; .conclusion == "success")' <<<"$runs" >/dev/null; then result=true; fi
       break
     fi
   fi
