@@ -1,0 +1,35 @@
+name: Changelog notes
+description: Writes the CHANGELOG.md section of one version to a file.
+
+inputs:
+  version:
+    description: Version without the leading v.
+    required: true
+  file:
+    description: Path of the changelog.
+    default: CHANGELOG.md
+  output:
+    description: File that receives the notes.
+    required: true
+
+outputs:
+  found:
+    description: "'true' when the section exists and is not empty."
+    value: ${{ steps.notes.outputs.found }}
+
+runs:
+  using: composite
+  steps:
+    - id: notes
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        FILE: ${{ inputs.file }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        if bash "$GITHUB_ACTION_PATH/notes.sh" "$VERSION" "$FILE" > "$OUTPUT"; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          rm -f "$OUTPUT"
+          echo "found=false" >> "$GITHUB_OUTPUT"
+        fi

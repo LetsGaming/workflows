@@ -1,0 +1,35 @@
+name: CI already passed
+description: >
+  Reports whether a check run of this commit already succeeded, so that a release does not run
+  the same test suite a second time. Waits while the check run is still in progress.
+
+inputs:
+  check-name:
+    description: Name of the check run, which is the job name in the CI workflow.
+    default: check
+  github-token:
+    description: Token with checks read permission.
+    default: ${{ github.token }}
+  appear-seconds:
+    description: How long to wait for the check run to appear at all.
+    default: "120"
+  timeout-seconds:
+    description: How long to wait for the check run to finish.
+    default: "1800"
+
+outputs:
+  already-passed:
+    description: "'true' when the check run finished with success."
+    value: ${{ steps.check.outputs.already-passed }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        CHECK_NAME: ${{ inputs.check-name }}
+        APPEAR_SECONDS: ${{ inputs.appear-seconds }}
+        TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+      run: bash "$GITHUB_ACTION_PATH/ci-passed.sh"

@@ -1,0 +1,90 @@
+name: Image
+
+# Reusable. Builds one container image and pushes it to GHCR when the run was started by a
+# version tag. Any other run is a trial: it builds and pushes nothing.
+# The calling job must grant packages: write. For several images, call it with a matrix.
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Image name with registry. Default is ghcr.io/<owner>/<repo>.
+        type: string
+        default: ""
+      dockerfile:
+        type: string
+        default: Dockerfile
+      context:
+        type: string
+        default: .
+      platforms:
+        type: string
+        default: linux/amd64
+      tags:
+        description: >
+          Tag rules of docker/metadata-action. With the default, v1.2.3 gives 1.2.3 and latest,
+          and v1.2.3-rc1 gives only 1.2.3-rc1.
+        type: string
+        default: type=semver,pattern={{version}}
+      build-args:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: inputs.platforms != 'linux/amd64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - if: github.ref_type == 'tag'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ inputs.image || format('ghcr.io/{0}', github.repository) }}
+          tags: ${{ inputs.tags }}
+
+      - name: Write the summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          PUSH: ${{ github.ref_type == 'tag' }}
+        run: |
+          {
+            echo "## Image"
+            echo
+            echo "- Pushed by this run: $PUSH"
+            echo
+            echo '```'
+            echo "${TAGS:-no tags, trial run}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          platforms: ${{ inputs.platforms }}
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ inputs.build-args }}
+          cache-from: type=gha,scope=${{ inputs.dockerfile }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.dockerfile }}

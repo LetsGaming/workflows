@@ -1,0 +1,199 @@
+name: Release
+
+# Reusable. Publishes a GitHub release for a version tag of the calling repo.
+# A run that was not started by a tag is a trial: it does every step except the publish and
+# writes the title, the notes and the asset list to the run summary.
+# The calling job must grant contents: write. The build stays in the calling repo: a job there
+# uploads an artifact, and this workflow attaches its files.
+on:
+  workflow_call:
+    inputs:
+      version-file:
+        description: A package.json whose version must equal the tag. Empty means no check.
+        type: string
+        default: ""
+      notes:
+        description: >
+          auto (CHANGELOG.md section if there is one, else generated notes), changelog (fail
+          without a section), generated, or artifact (notes.md from the artifact).
+        type: string
+        default: auto
+      changelog:
+        description: Path of the changelog.
+        type: string
+        default: CHANGELOG.md
+      artifact:
+        description: Name of an artifact from an earlier job. Its files become release assets.
+        type: string
+        default: ""
+      title:
+        description: Release title. {tag} and {version} are replaced. Default is the tag.
+        type: string
+        default: "{tag}"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            tag=$GITHUB_REF_NAME
+            publish=true
+            if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Tag $tag is not a version tag such as v1.2.3 or v1.2.3-rc1"
+              exit 1
+            fi
+          else
+            tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+            publish=false
+            echo "::notice::Trial run. Nothing is published. Notes are shown for ${tag:-no release yet}."
+          fi
+          version=${tag#v}
+          title=${TITLE//\{tag\}/$tag}
+          title=${title//\{version\}/$version}
+          prerelease=false
+          if [[ $version == *-* ]]; then prerelease=true; fi
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "prerelease=$prerelease"
+            echo "title=$title"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the tag against the version file
+        if: inputs.version-file != '' && steps.version.outputs.publish == 'true'
+        env:
+          VERSION_FILE: ${{ inputs.version-file }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          found=$(jq -r .version "$VERSION_FILE")
+          if [[ $found != "$VERSION" ]]; then
+            echo "::error::Tag v$VERSION does not match version $found in $VERSION_FILE"
+            exit 1
+          fi
+
+      - name: Download the release files
+        if: inputs.artifact != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/assets
+
+      - name: Read the changelog section
+        id: changelog
+        if: (inputs.notes == 'auto' || inputs.notes == 'changelog') && steps.version.outputs.version != ''
+        uses: LetsGaming/workflows/actions/notes@v1
+        with:
+          version: ${{ steps.version.outputs.version }}
+          file: ${{ inputs.changelog }}
+          output: ${{ runner.temp }}/notes.md
+
+      - name: Decide the notes
+        id: notes
+        env:
+          MODE: ${{ inputs.notes }}
+          FOUND: ${{ steps.changelog.outputs.found }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PUBLISH: ${{ steps.version.outputs.publish }}
+          CHANGELOG: ${{ inputs.changelog }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          source=generated
+          case $MODE in
+            artifact)
+              if [[ -f $RUNNER_TEMP/assets/notes.md ]]; then
+                mv "$RUNNER_TEMP/assets/notes.md" "$RUNNER_TEMP/notes.md"
+                source=file
+              elif [[ $PUBLISH == true ]]; then
+                echo "::error::The artifact has no notes.md"
+                exit 1
+              else
+                source=none
+              fi
+              ;;
+            changelog)
+              if [[ $FOUND == true ]]; then
+                source=file
+              elif [[ $PUBLISH == true ]]; then
+                echo "::error::$CHANGELOG has no section for $VERSION"
+                exit 1
+              else
+                source=none
+              fi
+              ;;
+            auto)
+              if [[ $FOUND == true ]]; then source=file; fi
+              ;;
+            generated) ;;
+            *)
+              echo "::error::Unknown notes mode: $MODE"
+              exit 1
+              ;;
+          esac
+          rm -f "$RUNNER_TEMP/assets/notes.md"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+
+      - name: Write the summary
+        env:
+          TITLE: ${{ steps.version.outputs.title }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          PUBLISH: ${{ steps.version.outputs.publish }}
+          SOURCE: ${{ steps.notes.outputs.source }}
+        run: |
+          {
+            echo "## Release"
+            echo
+            echo "- Title: $TITLE"
+            echo "- Published by this run: $PUBLISH"
+            echo "- Prerelease: $PRERELEASE"
+            echo "- Notes: $SOURCE"
+            echo
+            echo "### Assets"
+            echo
+            if [[ -n $(find "$RUNNER_TEMP/assets" -type f -print -quit) ]]; then
+              find "$RUNNER_TEMP/assets" -type f -printf '- %f (%s bytes)\n' | sort
+            else
+              echo "None."
+            fi
+            if [[ $SOURCE == file ]]; then
+              echo
+              echo "### Notes"
+              echo
+              cat "$RUNNER_TEMP/notes.md"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          TITLE: ${{ steps.version.outputs.title }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          SOURCE: ${{ steps.notes.outputs.source }}
+        run: |
+          flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TITLE")
+          if [[ $SOURCE == file ]]; then
+            flags+=(--notes-file "$RUNNER_TEMP/notes.md")
+          else
+            flags+=(--generate-notes)
+          fi
+          if [[ $PRERELEASE == true ]]; then flags+=(--prerelease); fi
+          mapfile -d '' files < <(find "$RUNNER_TEMP/assets" -type f -print0 | sort -z)
+          gh release create "$TAG" "${files[@]}" "${flags[@]}"
