@@ -112,6 +112,7 @@ on a tag. A trial run builds and pushes nothing. The calling job must grant `pac
 | `platforms` | `linux/amd64` | For example `linux/amd64,linux/arm64`. |
 | `tags` | `type=semver,pattern={{version}}` | Tag rules of docker/metadata-action. The default gives `1.2.3` and `latest` for `v1.2.3`, and only `1.2.3-rc1` for `v1.2.3-rc1`. |
 | `build-args` | empty | One `NAME=value` per line. |
+| `push` | `true` | Set to `false` to build on a tag without a push. |
 
 ```yaml
 jobs:
