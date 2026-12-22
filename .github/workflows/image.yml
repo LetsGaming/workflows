@@ -2,7 +2,8 @@ name: Image
 
 # Reusable. Builds one container image and pushes it to GHCR when the run was started by a
 # version tag. Any other run is a trial: it builds and pushes nothing.
-# The calling job must grant packages: write. For several images, call it with a matrix.
+# The job has the permissions that the calling job grants: packages: write to push.
+# For several images, call it with a matrix.
 on:
   workflow_call:
     inputs:
@@ -29,16 +30,10 @@ on:
         type: string
         default: ""
 
-permissions:
-  contents: read
-
 jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

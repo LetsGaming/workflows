@@ -48,6 +48,7 @@ Release notes come from the section of the version in `CHANGELOG.md` (`## [1.2.3
 | `changelog` | `CHANGELOG.md` | Path of the changelog. |
 | `artifact` | empty | Name of an artifact from an earlier job. Its files become release assets. |
 | `title` | `{tag}` | Release title. `{tag}` and `{version}` are replaced. |
+| `verify-only` | `false` | Check the tag, the version file and the changelog, then stop. The calling job needs only `contents: read`. Use it as a job that must pass before an image is pushed. |
 
 ### Run the repo's checks first
 

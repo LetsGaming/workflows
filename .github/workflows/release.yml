@@ -3,8 +3,9 @@ name: Release
 # Reusable. Publishes a GitHub release for a version tag of the calling repo.
 # A run that was not started by a tag is a trial: it does every step except the publish and
 # writes the title, the notes and the asset list to the run summary.
-# The calling job must grant contents: write. The build stays in the calling repo: a job there
-# uploads an artifact, and this workflow attaches its files.
+# The job has the permissions that the calling job grants: contents: write to publish,
+# contents: read for a trial run or with verify-only. The build stays in the calling repo: a job
+# there uploads an artifact, and this workflow attaches its files.
 on:
   workflow_call:
     inputs:
@@ -30,16 +31,17 @@ on:
         description: Release title. {tag} and {version} are replaced. Default is the tag.
         type: string
         default: "{tag}"
-
-permissions:
-  contents: read
+      verify-only:
+        description: >
+          Check the tag, the version file and the changelog, then stop. For a job that must pass
+          before something else is published, such as an image.
+        type: boolean
+        default: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,7 +79,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Check the tag against the version file
-        if: inputs.version-file != '' && steps.version.outputs.publish == 'true'
+        if: inputs.version-file != '' && github.ref_type == 'tag'
         env:
           VERSION_FILE: ${{ inputs.version-file }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -89,7 +91,7 @@ jobs:
           fi
 
       - name: Download the release files
-        if: inputs.artifact != ''
+        if: inputs.artifact != '' && !inputs.verify-only
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: ${{ inputs.artifact }}
@@ -110,7 +112,8 @@ jobs:
           MODE: ${{ inputs.notes }}
           FOUND: ${{ steps.changelog.outputs.found }}
           VERSION: ${{ steps.version.outputs.version }}
-          PUBLISH: ${{ steps.version.outputs.publish }}
+          STRICT: ${{ github.ref_type == 'tag' }}
+          VERIFY_ONLY: ${{ inputs.verify-only }}
           CHANGELOG: ${{ inputs.changelog }}
         run: |
           mkdir -p "$RUNNER_TEMP/assets"
@@ -120,7 +123,7 @@ jobs:
               if [[ -f $RUNNER_TEMP/assets/notes.md ]]; then
                 mv "$RUNNER_TEMP/assets/notes.md" "$RUNNER_TEMP/notes.md"
                 source=file
-              elif [[ $PUBLISH == true ]]; then
+              elif [[ $STRICT == true && $VERIFY_ONLY != true ]]; then
                 echo "::error::The artifact has no notes.md"
                 exit 1
               else
@@ -130,7 +133,7 @@ jobs:
             changelog)
               if [[ $FOUND == true ]]; then
                 source=file
-              elif [[ $PUBLISH == true ]]; then
+              elif [[ $STRICT == true ]]; then
                 echo "::error::$CHANGELOG has no section for $VERSION"
                 exit 1
               else
@@ -153,7 +156,7 @@ jobs:
         env:
           TITLE: ${{ steps.version.outputs.title }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
-          PUBLISH: ${{ steps.version.outputs.publish }}
+          PUBLISH: ${{ steps.version.outputs.publish == 'true' && !inputs.verify-only }}
           SOURCE: ${{ steps.notes.outputs.source }}
         run: |
           {
@@ -180,7 +183,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the release
-        if: steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.publish == 'true' && !inputs.verify-only
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
