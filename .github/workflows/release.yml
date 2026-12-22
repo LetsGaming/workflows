@@ -180,7 +180,7 @@ jobs:
               echo
               cat "$RUNNER_TEMP/notes.md"
             fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the release
         if: steps.version.outputs.publish == 'true' && !inputs.verify-only
