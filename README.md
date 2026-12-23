@@ -43,10 +43,12 @@ Release notes come from the section of the version in `CHANGELOG.md` (`## [1.2.3
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version-file` | empty | A package.json whose `version` must equal the tag. Empty means no check. |
+| `version-file` | empty | One or more files, separated by spaces, whose version must equal the tag. Read as JSON with a `version` key unless `version-regex` is set. Empty means no check. |
+| `version-regex` | empty | Extended regular expression with one group that holds the version, for a file that is not JSON, such as `^APP_VERSION="(.*)"$`. |
 | `notes` | `auto` | `auto`: changelog section, else generated notes. `changelog`: fail without a section. `generated`: always generated. `artifact`: `notes.md` from the artifact. |
 | `changelog` | `CHANGELOG.md` | Path of the changelog. |
 | `artifact` | empty | Name of an artifact from an earlier job. Its files become release assets. |
+| `append-generated-notes` | `false` | Put GitHub's generated notes after the changelog or artifact notes. |
 | `title` | `{tag}` | Release title. `{tag}` and `{version}` are replaced. |
 | `verify-only` | `false` | Check the tag, the version file and the changelog, then stop. The calling job needs only `contents: read`. Use it as a job that must pass before an image is pushed. |
 

@@ -10,7 +10,15 @@ on:
   workflow_call:
     inputs:
       version-file:
-        description: A package.json whose version must equal the tag. Empty means no check.
+        description: >
+          One or more files, separated by spaces, whose version must equal the tag. A file is
+          read as JSON with a version key, unless version-regex is set. Empty means no check.
+        type: string
+        default: ""
+      version-regex:
+        description: >
+          Extended regular expression with one group that holds the version, for a version-file
+          that is not JSON. Example: ^APP_VERSION="(.*)"$
         type: string
         default: ""
       notes:
@@ -27,6 +35,10 @@ on:
         description: Name of an artifact from an earlier job. Its files become release assets.
         type: string
         default: ""
+      append-generated-notes:
+        description: Put GitHub's generated notes after the changelog or artifact notes.
+        type: boolean
+        default: false
       title:
         description: Release title. {tag} and {version} are replaced. Default is the tag.
         type: string
@@ -81,14 +93,24 @@ jobs:
       - name: Check the tag against the version file
         if: inputs.version-file != '' && github.ref_type == 'tag'
         env:
-          VERSION_FILE: ${{ inputs.version-file }}
+          VERSION_FILES: ${{ inputs.version-file }}
+          VERSION_REGEX: ${{ inputs.version-regex }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          found=$(jq -r .version "$VERSION_FILE")
-          if [[ $found != "$VERSION" ]]; then
-            echo "::error::Tag v$VERSION does not match version $found in $VERSION_FILE"
-            exit 1
-          fi
+          sep=$'\x01'
+          failed=0
+          for file in $VERSION_FILES; do
+            if [[ -n $VERSION_REGEX ]]; then
+              found=$(sed -nE "s${sep}${VERSION_REGEX}${sep}\\1${sep}p" "$file" | head -n 1)
+            else
+              found=$(jq -r .version "$file")
+            fi
+            if [[ $found != "$VERSION" ]]; then
+              echo "::error::Tag v$VERSION does not match version ${found:-none} in $file"
+              failed=1
+            fi
+          done
+          exit $failed
 
       - name: Download the release files
         if: inputs.artifact != '' && !inputs.verify-only
@@ -190,10 +212,12 @@ jobs:
           TITLE: ${{ steps.version.outputs.title }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
           SOURCE: ${{ steps.notes.outputs.source }}
+          APPEND: ${{ inputs.append-generated-notes }}
         run: |
           flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TITLE")
           if [[ $SOURCE == file ]]; then
             flags+=(--notes-file "$RUNNER_TEMP/notes.md")
+            if [[ $APPEND == true ]]; then flags+=(--generate-notes); fi
           else
             flags+=(--generate-notes)
           fi
